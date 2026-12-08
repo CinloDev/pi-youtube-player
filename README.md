@@ -104,6 +104,44 @@ import activate from '<ruta-al-proyecto>/dist/index.js';
 export default activate;
 ```
 
+### 4. Panel opcional en Gentle Shell
+
+El panel **YouTube Player** muestra título, progreso y botones para anterior, reproducir/pausar y siguiente. Usa el mismo reproductor que `/yt`. Ocultar la pestaña no detiene la reproducción. La extensión normal y la sidebar de CUTE no necesitan ningún cambio.
+
+Para probar con el `develop` del fork `CinloDev/gentle-shell` (probado en `5c4d14412`), usá los dos checkouts locales. Gentle Shell tiene que tener sus dependencias instaladas. Este ejemplo crea un perfil temporal, sin tocar tu configuración habitual:
+
+```bash
+PLAYER="$HOME/Projects/experiments/pi-youtube-player"
+SHELL_CHECKOUT="$HOME/Projects/collab/gentle-shell"
+git -C "$SHELL_CHECKOUT" merge-base --is-ancestor 5c4d14412 HEAD || exit 1
+(cd "$PLAYER" && pnpm install --frozen-lockfile && pnpm test) || exit 1
+
+PROFILE=$(mktemp -d)
+mkdir -p "$PROFILE/pi" "$PROFILE/shell" "$PROFILE/work"
+printf '%s\n' '{"tuiMode":"fullscreen","quietStartup":true}' > "$PROFILE/pi/settings.json"
+(
+  cd "$PROFILE/work" || exit 1
+  env -u PI_AGENT_CHILD -u GENTLE_PI_AGENTS_CHILD \
+    PI_CODING_AGENT_DIR="$PROFILE/pi" \
+    GENTLE_PI_AGENT_HOME="$PROFILE/pi" \
+    GENTLE_SHELL_CONFIG_HOME="$PROFILE/shell" \
+    PI_OFFLINE=1 PI_YOUTUBE_GENTLE_SHELL="$SHELL_CHECKOUT" \
+    "$SHELL_CHECKOUT/node_modules/.bin/pi" --no-session --no-extensions --no-mcp \
+    -e "$PLAYER/dist/gentle-shell-panel.js"
+)
+```
+
+1. Usá una terminal de al menos 140 columnas. Abrí `/gentle:customize` → **Layout** → **Tabs: shown** → **Configure tabs**.
+2. Elegí **Add custom tab**, nombrala `YT` y en **Assign content: YT** elegí **YouTube Player**. Cerrá el menú y hacé clic en `YT`.
+3. Con el daemon y la extensión de Chrome de los pasos anteriores funcionando, reproducí un tema. Comprobá que avance el progreso y probá **Prev**, **Pause/Play** y **Next**.
+4. Mientras suena un tema, volvé a **Configure tabs** y cambiá `YT` a **off**. La música debe seguir. Volvé a **on** y abrí `YT`: debe mostrar el progreso actual.
+
+Cargá sólo `dist/gentle-shell-panel.js` en esa sesión. Ese punto de entrada carga Shell y el reproductor con la misma API de Pi; si los cargás por separado, Shell no ve el proveedor en este commit. Para usar Pi sin Shell, cargá el punto de entrada normal y probá `/yt status`:
+
+```bash
+pi --no-session --no-extensions -e "$PLAYER/dist/index.js"
+```
+
 ---
 
 ## ⌨️ Comandos Slash en Pi
