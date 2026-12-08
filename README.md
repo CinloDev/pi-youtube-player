@@ -106,6 +106,35 @@ export default activate;
 
 ---
 
+## 🎛️ Panel opcional para Gentle Shell
+
+La rama [`feat/gentle-shell-panel`](https://github.com/CinloDev/pi-youtube-player/tree/feat/gentle-shell-panel) agrega una pestaña **YouTube Player** a Gentle Shell. La idea es manejar la reproducción y elegir temas de la cola desde la terminal, sin cambiar de ventana. Es una variante opcional: el reproductor de Pi y CUTE sigue disponible con la instalación de arriba. El código del panel se mantiene en su propia rama y no está integrado en `develop` ni en `main`.
+
+<p>
+  <img src="public/music-gs.png" alt="Panel de YouTube Player en Gentle Shell" width="320">
+  <img src="public/music-gs2.png" alt="Vista del panel con controles de reproducción y cola de canciones" width="320">
+</p>
+
+### Cómo usar el panel
+
+1. Usá una versión del [fork de Gentle Shell](https://github.com/CinloDev/gentle-shell) que incluya el [registro compartido de paneles (PR #31)](https://github.com/CinloDev/gentle-shell/pull/31).
+2. Cloná y compilá la rama del panel en una carpeta aparte:
+
+   ```bash
+   git clone --branch feat/gentle-shell-panel https://github.com/CinloDev/pi-youtube-player.git pi-youtube-player-panel
+   cd pi-youtube-player-panel
+   pnpm install
+   pnpm run build
+   gshc -e "$PWD/dist/gentle-shell-panel.js"
+   ```
+
+   El punto de entrada del panel ya carga `/yt`. No cargues también `dist/index.js` en la misma sesión de Gentle Shell.
+3. Con el daemon y la extensión de Chrome funcionando, abrí `/gentle:customize` → **Layout** → **Tabs: shown** → **Configure tabs**. Elegí **Add custom tab**, ponele `YT` y en **Assign content: YT** elegí **YouTube Player**. Abrí la pestaña `YT` y reproducí un tema en YouTube o YouTube Music.
+
+El panel muestra el tema actual, el progreso y los controles de reproducción. La cola se muestra completa, sin scroll interno, y podés hacer clic en un tema para reproducirlo. Ocultar la pestaña no detiene la música.
+
+---
+
 ## ⌨️ Comandos Slash en Pi
 
 | Comando | Acción |
