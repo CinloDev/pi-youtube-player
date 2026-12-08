@@ -7,16 +7,36 @@ type Player = Pick<IYouTubePlayerService,
   "toggleRepeat" | "setVolume" | "toggleShuffle" | "togglePip" | "playQueueIndex"
 >;
 type Theme = {
-  fg(role: "accent" | "dim" | "muted" | "text", text: string): string;
-  bg(role: "selectedBg", text: string): string;
-  inverse(text: string): string;
+  fg(role: string, text: string): string;
+  bg(role: string, text: string): string;
   bold(text: string): string;
+  style?(text: string, options: { fg?: unknown; bg?: unknown; bold?: boolean }): string;
+  appearance?: string;
 };
 type SessionContext = { hasUI: boolean; ui: { theme: Theme } };
 type PanelAPI = {
   on(event: "session_start" | "session_shutdown", listener: (event: unknown, ctx: SessionContext) => void | Promise<void>): void;
 };
-type Click = { type: string; button: string; x: number; y: number; wheelDelta?: number };
+type Click = { type: string; button: string; x: number; y: number };
+
+/**
+ * CUTE-style role with graceful fallbacks: try each token in order and keep
+ * the first the theme accepts, so unknown tokens never throw.
+ */
+function role(theme: Theme, ...names: [string, ...string[]]): (text: string) => string {
+  for (const name of names) {
+    try {
+      theme.fg(name, "");
+      return (text: string) => theme.fg(name, text);
+    } catch {
+      continue;
+    }
+  }
+  return (text: string) => theme.fg("text", text);
+}
+
+// Fixed Sexy pink: this repo tracks the user's own setup, and Pi only hands
+// us palette approximations of the theme accent. White text on top.
 
 // --- Local terminal text utils -------------------------------------------
 // pi-tui cannot be imported from an installed package: node refuses type
@@ -95,6 +115,7 @@ function time(seconds: number): string {
   return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
 }
 
+
 function volumePercent(volume: number): number {
   return Number.isFinite(volume) ? Math.max(0, Math.min(100, Math.round(volume > 1 ? volume : volume * 100))) : 0;
 }
@@ -103,15 +124,12 @@ function clean(text: unknown): string {
   return stripTerminalSequences(typeof text === "string" ? text : "").replace(/\p{Cc}|\p{Zl}|\p{Zp}/gu, " ").trim();
 }
 
-const MAX_QUEUE_ROWS = 8;
-
 export function createYouTubePanelProvider(player: Player, getTheme: () => Theme) {
   return {
     id: "cinlodev.youtube-player",
     label: "YouTube Player",
     create({ requestRender }: { requestRender: () => void }) {
       let hitboxes: { x: number; y: number; end: number; action: () => void }[] = [];
-      let queueScrollOffset = 0;
       const invalidate = () => { hitboxes = []; };
       const unsubscribe = player.on("stateChange", requestRender);
       return {
@@ -130,32 +148,22 @@ export function createYouTubePanelProvider(player: Player, getTheme: () => Theme
             const title = clean(state.title);
             const artist = clean(state.artist);
             const name = state.platform === "music" ? "YouTube Music" : "YouTube";
-            const lines = [theme.bold(theme.fg("accent", clip(`♫ ${name}`)))];
+            const lines: string[] = [];
+            const pink = role(theme, "pinkBright", "accent");
+            const mint = role(theme, "mint", "success");
+            const gold = role(theme, "heading", "accent");
+            const cyan = role(theme, "cyan", "accent");
+            const yellow = role(theme, "warning", "accent");
+            const playing = state.status === "playing";
+            const statusText = playing ? "Playing" : "Paused";
+            const brand = `♫ ${name}`;
+            const statusGap = Math.max(1, inner - visibleWidth(brand) - visibleWidth(statusText));
+            lines.push(truncateToWidth(`${theme.bold(pink(truncateToWidth(brand, Math.max(1, inner - visibleWidth(statusText) - 1))))}${" ".repeat(statusGap)}${playing ? pink(statusText) : theme.fg("muted", statusText)}`, Math.max(1, inner)));
             if (!connected) return [...lines, theme.fg("muted", clip("YouTube disconnected"))];
 
-            const heading = "♪ Now playing";
-            const rule = Math.max(0, inner - visibleWidth(heading) - 1);
-            lines.push(`${theme.bold(theme.fg("muted", clip(heading)))}${rule ? ` ${theme.fg("dim", "─".repeat(rule))}` : ""}`);
-            if (inner >= 24) lines.push("");
-
-            // Cover block: real artwork when the service has it, vinyl marker otherwise.
-            const playing = state.status === "playing";
-            const art = Boolean(state.thumbnailUrl || state.thumbnailPath || state.thumbnailBase64);
-            const box = ["┌─────┐", art ? "│ ▣   │" : "│  o  │", "└─────┘"];
-            const statusIcon = playing ? "▶" : "Ⅱ";
-            const titleLine = `${statusIcon} ${title || "Nothing playing"}`;
-            if (inner >= 34) {
-              const textWidth = inner - 9;
-              lines.push(`${box[0]}  ${theme.bold(theme.fg("accent", truncateToWidth(titleLine, textWidth)))}`);
-              lines.push(`${box[1]}  ${theme.fg("muted", truncateToWidth(artist, textWidth))}`);
-              lines.push(box[2]);
-            } else {
-              // The 7-column frame never fits a narrower rail; keep a one-cell marker instead.
-              if (inner >= 7) lines.push(...box);
-              const marker = inner >= 7 ? "" : `${art ? "▣" : "o"} `;
-              lines.push(theme.bold(theme.fg("accent", clip(marker + titleLine))));
-              if (artist) lines.push(theme.fg("muted", clip(artist)));
-            }
+            // Violet Deck has no cover frame or section heading: title and artist first.
+            lines.push(theme.bold(pink(clip(title || "Nothing playing"))));
+            if (artist) lines.push(theme.fg("muted", clip(artist)));
             if (inner >= 24) lines.push("");
 
             const duration = Number.isFinite(state.duration) ? Math.max(0, state.duration) : 0;
@@ -165,7 +173,8 @@ export function createYouTubePanelProvider(player: Player, getTheme: () => Theme
             const barWidth = inner - visibleWidth(current) - visibleWidth(total) - 2;
             if (barWidth >= 3) {
               const filled = duration > 0 ? Math.round(Math.min(1, elapsed / duration) * barWidth) : 0;
-              const meter = `${theme.fg("accent", "━".repeat(filled))}${theme.fg("dim", "─".repeat(barWidth - filled))}`;
+              const knob = filled > 0 && filled < barWidth ? theme.fg("text", "●") : "";
+              const meter = `${pink("━".repeat(knob ? filled - 1 : filled))}${knob}${theme.fg("dim", "─".repeat(barWidth - filled))}`;
               lines.push(`${theme.fg("text", current)} ${meter} ${theme.fg("muted", total)}`);
             } else {
               const times = `${current} / ${total}`;
@@ -174,35 +183,42 @@ export function createYouTubePanelProvider(player: Player, getTheme: () => Theme
             if (inner >= 24) lines.push("");
 
             type Item = { plain: string; styled: string; action?: () => void };
-            // Only *Bg tokens are valid backgrounds (a foreground token throws).
-            // The primary and lit controls use the selection background; the rest
-            // use inverse video so every button keeps a solid block in any theme.
-            const chip = (content: string, action: () => void, primary = false, active = false): Item => {
+            // Violet Deck fixed palette (see design/music-panel/03-violet-deck.html):
+            // tinted slab, light-pink play button with dark text. Without
+            // style() this degrades to CUTE text with no background.
+            const DECK_BG = { kind: "rgb", r: 46, g: 33, b: 58 };
+            const PLAY_BG = { kind: "rgb", r: 243, g: 154, b: 198 };
+            const PLAY_FG = { kind: "rgb", r: 28, g: 20, b: 26 };
+            const canTint = typeof theme.style === "function";
+            const deckBg = (text: string): string => (canTint ? theme.style!(text, { bg: DECK_BG }) : text);
+            const currentBg = deckBg;
+            const playBg = (text: string): string =>
+              canTint ? theme.style!(text, { fg: PLAY_FG, bg: PLAY_BG }) : text;
+            const chip = (content: string, action: () => void, paint: (text: string) => string): Item => {
               const plain = inner >= 3 ? ` ${content} ` : content;
-              const styled = primary
-                ? theme.bold(theme.bg("selectedBg", plain))
-                : active
-                  ? theme.bg("selectedBg", plain)
-                  : theme.inverse(plain);
-              return { plain, styled, action };
+              return { plain, styled: paint(plain), action };
             };
-            const drawControls = (items: Item[], gap: string) => {
+            const drawControls = (items: Item[], gap: string, decked = false) => {
               const gapWidth = visibleWidth(gap);
               let row: Item[] = [];
               let columns = 0;
+              const tintWord = (text: string): string => (decked ? deckBg(text) : text);
               const flush = () => {
                 if (!row.length) return;
-                let x = Math.max(0, Math.floor((inner - columns) / 2));
+                const x0 = Math.max(0, Math.floor((inner - columns) / 2));
+                let x = x0;
                 // Style the padding so the host never trims it apart from its hitbox.
-                const pad = x ? theme.fg("text", " ".repeat(x)) : "";
+                const pad = x0 ? tintWord(theme.fg("text", " ".repeat(x0))) : "";
                 const body = row.map(item => {
                   const end = Math.min(inner, x + visibleWidth(item.plain.trimEnd()));
                   if (item.action) hitboxes.push({ x, y: lines.length, end, action: item.action });
                   x += visibleWidth(item.plain) + gapWidth;
-                  return item.styled;
-                }).join(gap);
+                  return decked ? deckBg(item.styled) : item.styled;
+                }).join(tintWord(gap));
                 // A chip is never narrower than its glyph: trim the row, never the rail.
-                lines.push(truncateToWidth(pad + body, inner));
+                // Decked rows are padded full-bleed so the slab has straight edges.
+                const right = decked ? tintWord(" ".repeat(Math.max(0, inner - x0 - columns))) : "";
+                lines.push(truncateToWidth(pad + body + right, inner));
                 row = [];
                 columns = 0;
               };
@@ -216,55 +232,75 @@ export function createYouTubePanelProvider(player: Player, getTheme: () => Theme
             };
 
             const wide = inner >= 33;
-            const transportLabel = (glyph: string, label: string) => (wide ? `${glyph} ${label}` : glyph);
+            const playLabel = wide ? `${playing ? "‖" : "▶"} ${playing ? "Pause" : "Play"}` : playing ? "‖" : "▶";
+            const playPlain = inner >= 3 ? ` ${playLabel} ` : playLabel;
+            const playItem: Item = { plain: playPlain, styled: theme.bold(pink(playPlain)), action: () => player.togglePlay() };
+            if (canTint) playItem.styled = theme.bold(playBg(playPlain));
             drawControls([
-              chip(transportLabel("≪", "Prev"), () => player.previous()),
-              chip(transportLabel(playing ? "Ⅱ" : "▶", playing ? "Pause" : "Play"), () => player.togglePlay(), true),
-              chip(transportLabel("≫", "Next"), () => player.next()),
-            ], wide ? "  " : " ");
+              chip(wide ? "← Prev" : "←", () => player.previous(), cyan),
+              playItem,
+              chip(wide ? "Next ›" : "›", () => player.next(), cyan),
+            ], wide ? "  " : " ", true);
 
             const showModes = inner >= 27;
-            const repeatSuffix = state.repeatMode === "ONE" ? "1" : state.repeatMode === "ALL" ? "•" : "";
-            const mode = (glyph: string, suffix: string, action: () => void) => {
+            const repeatSuffix = state.repeatMode === "ONE" ? "1" : state.repeatMode === "ALL" ? "\u2022" : "";
+            const repeatPaint = state.repeatMode === "ONE"
+              ? (text: string) => theme.bold(pink(text))
+              : state.repeatMode === "ALL" ? (text: string) => theme.bold(mint(text)) : (text: string) => theme.fg("dim", text);
+            const mode = (glyph: string, suffix: string, action: () => void, lit: (text: string) => string) => {
               const content = showModes ? glyph + suffix : glyph;
-              return chip(content, action, false, Boolean(suffix));
+              return chip(content, action, suffix ? lit : (text: string) => theme.fg("dim", text));
             };
             const adjustVolume = (delta: number) => () =>
               player.setVolume(Math.max(0, Math.min(100, volumePercent(player.getState().volume) + delta)));
-            drawControls([
-              mode("↻", repeatSuffix, () => player.toggleRepeat()),
-              chip("-", adjustVolume(-5)),
-              ...(showModes ? [{ plain: `${volumePercent(state.volume)}%`, styled: theme.fg("muted", `${volumePercent(state.volume)}%`) } as Item] : []),
-              chip("+", adjustVolume(5)),
-              mode("⇄", state.shuffle ? "•" : "", () => player.toggleShuffle()),
-              mode("▣", state.isPip ? "•" : "", () => player.togglePip()),
-            ], " ");
+            const volPct = `${volumePercent(state.volume)}%`.padStart(4);
+            const volItem: Item = { plain: volPct, styled: theme.fg("muted", volPct) };
+            const volWord: Item = { plain: "Vol", styled: theme.fg("muted", "Vol") };
+            const glyphRow: Item[] = [
+              mode("\u21bb", repeatSuffix, () => player.toggleRepeat(), repeatPaint),
+              chip("-", adjustVolume(-5), yellow),
+              ...(showModes ? [volItem] : []),
+              chip("+", adjustVolume(5), mint),
+              mode("\u21c4", state.shuffle ? "\u2022" : "", () => player.toggleShuffle(), (text: string) => theme.bold(mint(text))),
+              mode("\u25a3", state.isPip ? "\u2022" : "", () => player.togglePip(), pink),
+            ];
+            const labeledRow: Item[] | null = showModes ? [
+              chip(`Repeat${repeatSuffix ? ` ${repeatSuffix}` : ""}`, () => player.toggleRepeat(), repeatSuffix ? repeatPaint : (text: string) => theme.fg("dim", text)),
+              volWord,
+              chip("-", adjustVolume(-5), yellow),
+              volItem,
+              chip("+", adjustVolume(5), mint),
+              chip("Shuffle", () => player.toggleShuffle(), state.shuffle ? (text: string) => theme.bold(mint(text)) : (text: string) => theme.fg("dim", text)),
+              chip("PiP", () => player.togglePip(), state.isPip ? pink : (text: string) => theme.fg("dim", text)),
+            ] : null;
+            const rowFits = (items: Item[], gap: string): boolean =>
+              items.reduce((n, item, i) => n + (i > 0 ? visibleWidth(gap) : 0) + visibleWidth(item.plain), 0) <= inner;
+            const useLabels = labeledRow !== null && rowFits(labeledRow, " ");
+            drawControls(useLabels && labeledRow ? labeledRow : glyphRow, " ", true);
             if (inner >= 24) lines.push("");
 
             const queue: QueueTrack[] = Array.isArray(state.queue) ? state.queue : [];
             const currentIndex = queue.findIndex(track => track?.isCurrent);
             const next = queue[currentIndex + 1] ?? queue.find(track => !track?.isCurrent) ?? queue[0];
             if (next) {
-              const nextLine = `↳ Next: ${clean(next.title)}`;
+              const nextTitle = clean(next.title);
               const y = lines.length;
-              lines.push(theme.fg("muted", clip(nextLine)));
-              hitboxes.push({ x: 0, y, end: Math.min(inner, visibleWidth(nextLine)), action: () => player.next() });
+              const styledNext = `${theme.fg("dim", "↳ Next: ")}${cyan(truncateToWidth(nextTitle, Math.max(0, inner - visibleWidth("↳ Next: "))))}`;
+              lines.push(clip(styledNext));
+              hitboxes.push({ x: 0, y, end: Math.min(inner, visibleWidth(`↳ Next: ${nextTitle}`)), action: () => player.next() });
               if (inner >= 24) lines.push("");
             }
 
-            const queueHeading = `≡ Queue (${queue.length})`;
-            const queueRule = Math.max(0, inner - visibleWidth(queueHeading) - 1);
-            lines.push(`${theme.bold(theme.fg("muted", clip(queueHeading)))}${queueRule ? ` ${theme.fg("dim", "─".repeat(queueRule))}` : ""}`);
+            const queueTitle = `Queue / ${queue.length}`;
+            const queueGap = Math.max(1, inner - visibleWidth(queueTitle) - visibleWidth("Time"));
+            lines.push(truncateToWidth(`${theme.fg("muted", queueTitle)}${" ".repeat(queueGap)}${theme.fg("dim", "Time")}`, Math.max(1, inner)));
+            lines.push(`${theme.fg("dim", "\u2500".repeat(Math.max(0, inner)))}`);
             if (!queue.length) {
               lines.push(theme.fg("muted", clip("Queue is empty")));
               return lines;
             }
-            queueScrollOffset = Math.max(0, Math.min(queueScrollOffset, queue.length - 1));
-            const maxOffset = Math.max(0, queue.length - MAX_QUEUE_ROWS);
-            queueScrollOffset = Math.min(queueScrollOffset, maxOffset);
-            const rows = queue.slice(queueScrollOffset, queueScrollOffset + MAX_QUEUE_ROWS);
-            for (const [position, track] of rows.entries()) {
-              const marker = track?.isCurrent ? "♫" : String(queueScrollOffset + position + 1).padStart(2, "0");
+            for (const [position, track] of queue.entries()) {
+              const marker = track?.isCurrent ? "\u25b8" : String(position + 1).padStart(2, "0");
               const trackTitle = clean(track?.title) || "Unknown track";
               const trackArtist = clean(track?.artist);
               const left = `${marker} ${trackTitle}${trackArtist ? ` · ${trackArtist}` : ""}`;
@@ -272,35 +308,22 @@ export function createYouTubePanelProvider(player: Player, getTheme: () => Theme
               const gap = right ? 1 : 0;
               const leftWidth = Math.max(0, inner - visibleWidth(right) - gap);
               const styled = track?.isCurrent
-                ? theme.bold(theme.fg("accent", truncateToWidth(left, leftWidth)))
-                : `${theme.fg("muted", marker)} ${theme.fg("text", truncateToWidth(trackTitle + (trackArtist ? ` · ${trackArtist}` : ""), Math.max(0, leftWidth - visibleWidth(marker) - 1)))}`;
+                ? theme.bold(pink(truncateToWidth(left, leftWidth)))
+                : `${gold(marker)} ${theme.fg("text", truncateToWidth(trackTitle, Math.max(0, leftWidth - visibleWidth(marker) - 1 - (trackArtist ? visibleWidth(` · ${trackArtist}`) : 0))))}${trackArtist ? ` ${theme.fg("dim", "·")} ${cyan(truncateToWidth(trackArtist, Math.max(0, leftWidth - visibleWidth(marker) - 1 - visibleWidth(trackTitle) - 3)))}` : ""}`;
               const y = lines.length;
-              lines.push(truncateToWidth(right
+              let line = truncateToWidth(right
                 ? `${styled}${" ".repeat(Math.max(gap, inner - visibleWidth(stripTerminalSequences(styled)) - visibleWidth(right)))}${theme.fg("muted", right)}`
-                : styled, inner));
-              const index = typeof track?.index === "number" ? track.index : queueScrollOffset + position;
+                : styled, inner);
+              if (track?.isCurrent && canTint) {
+                line = currentBg(line + " ".repeat(Math.max(0, inner - visibleWidth(line))));
+              }
+              lines.push(line);
+              const index = typeof track?.index === "number" ? track.index : position;
               hitboxes.push({ x: 0, y, end: inner, action: () => player.playQueueIndex(index) });
-            }
-            const remaining = queue.length - queueScrollOffset - rows.length;
-            if (queueScrollOffset > 0 || remaining > 0) {
-              const position = queueScrollOffset > 0
-                ? `↑ ${queueScrollOffset} above · ${remaining} more ↓`
-                : `… ${remaining} more (scroll)`;
-              lines.push(theme.fg("muted", clip(position)));
             }
             return lines;
           },
           handleMouse(event: Click) {
-            if (event.type === "wheel") {
-              const maxOffset = Math.max(0, (player.getState().queue ?? []).length - MAX_QUEUE_ROWS);
-              if (maxOffset === 0) return;
-              const direction = (event.wheelDelta ?? 1) > 0 ? 1 : -1;
-              const next = Math.max(0, Math.min(maxOffset, queueScrollOffset + direction));
-              if (next === queueScrollOffset) return;
-              queueScrollOffset = next;
-              requestRender();
-              return { handled: true };
-            }
             if (event.type !== "click" || event.button !== "left") return;
             const button = hitboxes.find(hit => hit.y === event.y && event.x >= hit.x && event.x < hit.end);
             if (!button) return;
