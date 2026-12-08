@@ -106,7 +106,7 @@ export default activate;
 
 ### 4. Panel opcional en Gentle Shell
 
-El panel **YouTube Player** muestra título, progreso y botones para anterior, reproducir/pausar y siguiente. Usa el mismo reproductor que `/yt`. Ocultar la pestaña no detiene la reproducción. La extensión normal y la sidebar de CUTE no necesitan ningún cambio.
+El panel **YouTube Player** muestra título, artista y progreso. La primera fila tiene anterior, reproducir/pausar y siguiente; la segunda, repetición (`↻`), volumen (`−`/`+`, en pasos de 5), aleatorio (`⇄`) y PiP (`▣`). Cuando hay espacio, `↻1` indica repetición de un tema y `•` indica que un modo está activo. Usa el mismo reproductor que `/yt`. Ocultar la pestaña no detiene la reproducción. La extensión normal y la sidebar de CUTE no necesitan ningún cambio.
 
 Para probar con el `develop` del fork `CinloDev/gentle-shell` (probado en `5c4d14412`), usá los dos checkouts locales. Gentle Shell tiene que tener sus dependencias instaladas. Este ejemplo crea un perfil temporal, sin tocar tu configuración habitual:
 
@@ -133,7 +133,7 @@ printf '%s\n' '{"tuiMode":"fullscreen","quietStartup":true}' > "$PROFILE/pi/sett
 
 1. Usá una terminal de al menos 140 columnas. Abrí `/gentle:customize` → **Layout** → **Tabs: shown** → **Configure tabs**.
 2. Elegí **Add custom tab**, nombrala `YT` y en **Assign content: YT** elegí **YouTube Player**. Cerrá el menú y hacé clic en `YT`.
-3. Con el daemon y la extensión de Chrome de los pasos anteriores funcionando, reproducí un tema. Comprobá que avance el progreso y probá **Prev**, **Pause/Play** y **Next**.
+3. Con el daemon y la extensión de Chrome de los pasos anteriores funcionando, reproducí un tema. Comprobá que avance el progreso y probá las dos filas de controles.
 4. Mientras suena un tema, volvé a **Configure tabs** y cambiá `YT` a **off**. La música debe seguir. Volvé a **on** y abrí `YT`: debe mostrar el progreso actual.
 
 Cargá sólo `dist/gentle-shell-panel.js` en esa sesión. Ese punto de entrada carga Shell y el reproductor con la misma API de Pi; si los cargás por separado, Shell no ve el proveedor en este commit. Para usar Pi sin Shell, cargá el punto de entrada normal y probá `/yt status`:
