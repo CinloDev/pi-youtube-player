@@ -108,38 +108,31 @@ export default activate;
 
 El panel **YouTube Player** muestra título, artista y progreso. La primera fila tiene anterior, reproducir/pausar y siguiente; la segunda, repetición (`↻`), volumen (`−`/`+`, en pasos de 5), aleatorio (`⇄`) y PiP (`▣`). Cuando hay espacio, `↻1` indica repetición de un tema y `•` indica que un modo está activo. Usa el mismo reproductor que `/yt`. Ocultar la pestaña no detiene la reproducción. La extensión normal y la sidebar de CUTE no necesitan ningún cambio.
 
-Para probar con el `develop` del fork `CinloDev/gentle-shell` (probado en `5c4d14412`), usá los dos checkouts locales. Gentle Shell tiene que tener sus dependencias instaladas. Este ejemplo crea un perfil temporal, sin tocar tu configuración habitual:
+Requiere el fork `CinloDev/gentle-shell` con registro compartido de paneles (PR #31 en adelante; el prefijo de `gshc` lo trae desde `gshcup`). El panel se registra solo en el registro global, sin variables de entorno ni imports de Shell:
 
 ```bash
-PLAYER="$HOME/Projects/experiments/pi-youtube-player"
-SHELL_CHECKOUT="$HOME/Projects/collab/gentle-shell"
-git -C "$SHELL_CHECKOUT" merge-base --is-ancestor 5c4d14412 HEAD || exit 1
-(cd "$PLAYER" && pnpm install --frozen-lockfile && pnpm test) || exit 1
-
-PROFILE=$(mktemp -d)
-mkdir -p "$PROFILE/pi" "$PROFILE/shell" "$PROFILE/work"
-printf '%s\n' '{"tuiMode":"fullscreen","quietStartup":true}' > "$PROFILE/pi/settings.json"
-(
-  cd "$PROFILE/work" || exit 1
-  env -u PI_AGENT_CHILD -u GENTLE_PI_AGENTS_CHILD \
-    PI_CODING_AGENT_DIR="$PROFILE/pi" \
-    GENTLE_PI_AGENT_HOME="$PROFILE/pi" \
-    GENTLE_SHELL_CONFIG_HOME="$PROFILE/shell" \
-    PI_OFFLINE=1 PI_YOUTUBE_GENTLE_SHELL="$SHELL_CHECKOUT" \
-    "$SHELL_CHECKOUT/node_modules/.bin/pi" --no-session --no-extensions --no-mcp \
-    -e "$PLAYER/dist/gentle-shell-panel.js"
-)
+gshc -e "$HOME/Projects/experiments/pi-youtube-player/dist/gentle-shell-panel.js"
 ```
+
+Para cargarlo siempre, agregá este loader al home que usa tu `gshc` (`~/.gentle-shell/agent/extensions/pi-youtube-player-panel.ts`):
+
+```typescript
+import activate from "/home/cinlodev/Projects/experiments/pi-youtube-player/dist/gentle-shell-panel.js";
+
+export default activate;
+```
+
+Ese punto de entrada también enciende el reproductor (`/yt`), así que no cargues `dist/index.js` en la misma sesión.
 
 1. Usá una terminal de al menos 140 columnas. Abrí `/gentle:customize` → **Layout** → **Tabs: shown** → **Configure tabs**.
 2. Elegí **Add custom tab**, nombrala `YT` y en **Assign content: YT** elegí **YouTube Player**. Cerrá el menú y hacé clic en `YT`.
 3. Con el daemon y la extensión de Chrome de los pasos anteriores funcionando, reproducí un tema. Comprobá que avance el progreso y probá las dos filas de controles.
 4. Mientras suena un tema, volvé a **Configure tabs** y cambiá `YT` a **off**. La música debe seguir. Volvé a **on** y abrí `YT`: debe mostrar el progreso actual.
 
-Cargá sólo `dist/gentle-shell-panel.js` en esa sesión. Ese punto de entrada carga Shell y el reproductor con la misma API de Pi; si los cargás por separado, Shell no ve el proveedor en este commit. Para usar Pi sin Shell, cargá el punto de entrada normal y probá `/yt status`:
+Para usar Pi sin Shell, cargá el punto de entrada normal y probá `/yt status`:
 
 ```bash
-pi --no-session --no-extensions -e "$PLAYER/dist/index.js"
+pi --no-session --no-extensions -e "$HOME/Projects/experiments/pi-youtube-player/dist/index.js"
 ```
 
 ---

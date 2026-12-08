@@ -38,14 +38,10 @@ function player() {
 }
 
 const plainTheme = { fg: (_role, text) => text, bg: (_role, text) => text, inverse: text => text, bold: text => text };
-const panelProvider = async (service, theme = plainTheme) => {
-  const { createYouTubePanelProvider } = await import("../dist/gentle-shell-panel.js");
-  return createYouTubePanelProvider(service, () => theme, {
-    truncateToWidth: (text, width) => Array.from(text).slice(0, width).join(""),
-    visibleWidth: text => Array.from(text).length,
-    stripTerminalSequences: text => text.replace(/\x1b\[[0-9;]*m/g, ""),
-  });
-};
+const { createYouTubePanelProvider, visibleWidth, stripTerminalSequences, truncateToWidth } =
+  await import("../dist/gentle-shell-panel.js");
+const panelProvider = async (service, theme = plainTheme) =>
+  createYouTubePanelProvider(service, () => theme);
 
 function click(rail, width, token, button = "left") {
   const lines = rail.render(width);
@@ -75,7 +71,12 @@ test("publishes the YouTube Player provider and renders the full card within wid
     service.update({ platform: "music", title: "\x1b[31mA very long\ntrack\x1b[0m" });
     for (const width of [0, 1, 5, 12, 23, 32, 44]) {
       const lines = rail.render(width);
-      assert.ok(lines.every(line => Array.from(line).length <= width && !/[\x1b\n]/.test(line)));
+      assert.ok(lines.every(line => visibleWidth(line) <= width && !/[\x1b\n]/.test(line)));
+    }
+    service.update({ title: "漢字テストの長いタイトルです", artist: "ケツメイシ" });
+    for (const width of [12, 23, 32, 44]) {
+      const lines = rail.render(width);
+      assert.ok(lines.every(line => visibleWidth(line) <= width));
     }
   } finally {
     dispose();
@@ -180,7 +181,7 @@ test("narrow layouts keep every control distinct and clickable", async () => {
       for (const token of ["≪", "Ⅱ", "≫"]) {
         assert.equal(click(rail, width, token)?.handled, true);
       }
-      assert.ok(rail.render(width).every(line => Array.from(line).length <= width));
+      assert.ok(rail.render(width).every(line => visibleWidth(line) <= width));
     }
     assert.deepEqual([service.previous, service.togglePlay, service.next].map(fn => fn.mock.callCount()), [5, 5, 5]);
   } finally {
@@ -243,13 +244,55 @@ test("activation subscribes, changes repaint, hiding detaches without a playback
   reopened.dispose();
 });
 
+test("terminal text utils strip ANSI, measure wide chars and never overflow", () => {
+  assert.equal(stripTerminalSequences("\x1b[1m\x1b[38;5;204mAB\x1b[0m"), "AB");
+  assert.equal(visibleWidth("ABC"), 3);
+  assert.equal(visibleWidth("漢字"), 4);
+  assert.equal(visibleWidth("A\x1b[31m漢\x1b[0m"), 3);
+  assert.equal(truncateToWidth("Hello world", 8), "Hello...");
+  assert.equal(truncateToWidth("Hello world", 11), "Hello world");
+  assert.equal(truncateToWidth("漢字テスト", 5), "漢...");
+  assert.equal(truncateToWidth("漢字テストタイトル", 10), "漢字テ...");
+  assert.ok(visibleWidth(truncateToWidth("漢字テストタイトル", 10)) <= 10);
+  assert.equal(truncateToWidth("\x1b[1mHello world\x1b[0m", 8), "\x1b[1mHello...\x1b[0m");
+  assert.ok(visibleWidth(truncateToWidth("\x1b[1mHello world\x1b[0m", 8)) <= 8);
+});
+
+test("the entrypoint publishes the provider in the shared registry and removes it on shutdown", async (t) => {
+  t.mock.method(YouTubePlayerClient.prototype, "connect", () => {});
+  const { default: activatePanel } = await import("../dist/gentle-shell-panel.js");
+  const handlers = {};
+  activatePanel({ on: (event, handler) => { handlers[event] = handler; } });
+  const key = Symbol.for("gentle-pi.sidebar-panel-providers/global/v1");
+  const registry = () => globalThis[key];
+  try {
+    handlers.session_start(null, { hasUI: false, ui: { theme: plainTheme } });
+    assert.equal(registry()?.providers?.has("cinlodev.youtube-player") ?? false, false);
+    handlers.session_start(null, { hasUI: true, ui: { theme: plainTheme } });
+    const provider = registry()?.providers?.get("cinlodev.youtube-player");
+    assert.equal(provider?.label, "YouTube Player");
+    const mounted = provider.create({ requestRender() {} });
+    assert.match(mounted.rail.render(44).join("\n"), /♫ YouTube/);
+    mounted.dispose();
+  } finally {
+    handlers.session_shutdown();
+  }
+  assert.equal(registry()?.providers?.has("cinlodev.youtube-player") ?? false, false);
+});
+
 test("plain Pi keeps /yt and the singleton exposed to CUTE", async (t) => {
   t.mock.method(YouTubePlayerClient.prototype, "connect", () => {});
   const service = YouTubePlayerService.getInstance();
   service.updateState({ title: "A track", artist: "An artist", status: "playing", connectedClients: 1 });
   const commands = new Map();
-  activate({ registerCommand: (name, command) => commands.set(name, command) });
-  assert.equal(YouTubePlayerClient.prototype.connect.mock.callCount(), 1);
+  const api = { registerCommand: (name, command) => commands.set(name, command) };
+  const connections = YouTubePlayerClient.prototype.connect.mock.callCount();
+  activate(api);
+  // Loading both entrypoints (settings discovery plus an explicit -e flag)
+  // must not open a second client nor register /yt twice.
+  activate(api);
+  assert.equal(YouTubePlayerClient.prototype.connect.mock.callCount(), connections);
+  assert.equal(commands.size, 1);
   assert.equal(globalThis[YOUTUBE_PLAYER_SYMBOL], service);
   const notify = mock.fn();
   const message = "▶ An artist - A track (00:00/00:00) [Vol: 100%]";
