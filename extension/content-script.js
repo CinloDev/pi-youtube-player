@@ -15,7 +15,14 @@
   // --- Funciones de utilidad comunes ---
 
   function getVideoElement() {
-    return document.querySelector("video");
+    const videos = Array.from(document.querySelectorAll("video"));
+    if (videos.length <= 1) return videos[0] || null;
+    return (
+      videos.find((v) => !v.paused && v.videoWidth > 0) ||
+      videos.find((v) => v.videoWidth > 0 && v.readyState >= 2) ||
+      videos.find((v) => Boolean(v.currentSrc)) ||
+      videos[0]
+    );
   }
 
   function isPipActive() {
@@ -49,18 +56,34 @@
   function clickVideoToggle() {
     const candidates = Array.from(
       document.querySelectorAll(
-        "ytmusic-av-toggle button, .av-toggle button, ytmusic-av-toggle tp-yt-paper-button, .video-button.ytmusic-av-toggle, [aria-label*='Video' i], [aria-label*='Vídeo' i]"
+        "ytmusic-av-toggle .video-button, ytmusic-av-toggle tp-yt-paper-button, ytmusic-av-toggle button, .av-toggle button"
       )
     );
     const videoBtn = candidates.find((el) => {
+      if (!(el instanceof HTMLElement) || el.offsetParent === null) return false;
+      if (el.getAttribute("aria-disabled") === "true" || el.hasAttribute("disabled")) return false;
       const t = (el.textContent || el.getAttribute("aria-label") || "").trim().toLowerCase();
       return t === "video" || t === "vídeo" || t.includes("cambiar a video") || t.includes("switch to video");
     });
-    if (videoBtn && typeof videoBtn.click === "function") {
-      videoBtn.click();
+    if (!videoBtn) return false;
+    if (
+      videoBtn.classList.contains("iron-selected") ||
+      videoBtn.getAttribute("aria-pressed") === "true" ||
+      videoBtn.getAttribute("aria-selected") === "true"
+    ) {
       return true;
     }
-    return false;
+    videoBtn.click();
+    return true;
+  }
+
+  function syncPipToActiveVideo() {
+    const pipEl = document.pictureInPictureElement;
+    const active = getVideoElement();
+    if (!pipEl || !active || active === pipEl || active.videoWidth === 0) return;
+    try {
+      chrome.runtime.sendMessage({ type: "SWAP_PIP" });
+    } catch (_) {}
   }
 
   document.addEventListener(
@@ -68,22 +91,36 @@
     (event) => {
       const target = event.target;
       if (!isMusic || !(target instanceof HTMLVideoElement)) return;
-      if (!document.pictureInPictureElement || target.videoWidth > 0) return;
+      if (!document.pictureInPictureElement) return;
+      if (target.videoWidth > 0) {
+        syncPipToActiveVideo();
+        return;
+      }
       if (videoToggleRetry) clearInterval(videoToggleRetry);
       let attempts = 0;
       videoToggleRetry = setInterval(() => {
         attempts += 1;
         const video = getVideoElement();
-        if (
-          attempts > 10 ||
-          !document.pictureInPictureElement ||
-          (video && video.videoWidth > 0) ||
-          clickVideoToggle()
-        ) {
+        if (video && video.videoWidth > 0) {
+          syncPipToActiveVideo();
+          clearInterval(videoToggleRetry);
+          videoToggleRetry = null;
+          return;
+        }
+        if (attempts > 10 || !document.pictureInPictureElement || clickVideoToggle()) {
           clearInterval(videoToggleRetry);
           videoToggleRetry = null;
         }
       }, 300);
+    },
+    true
+  );
+
+  document.addEventListener(
+    "playing",
+    (event) => {
+      if (!(event.target instanceof HTMLVideoElement)) return;
+      syncPipToActiveVideo();
     },
     true
   );
