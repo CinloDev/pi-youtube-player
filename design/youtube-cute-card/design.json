@@ -1,0 +1,13 @@
+{
+  "title": "YouTube Music — CUTE reference",
+  "brief": "Gentle Shell's existing card chrome, with the complete CUTE interior: Now Playing, artwork, timeline, two control rows, next track, and queue. Design preview only.",
+  "artboards": [
+    {
+      "file": "01-cute-reference.html",
+      "title": "Complete CUTE card",
+      "tradeoff": "Keeps Gentle Shell's native border and recreates the dense CUTE interior; long track names truncate in a narrow rail.",
+      "width": 420,
+      "height": 595
+    }
+  ]
+}

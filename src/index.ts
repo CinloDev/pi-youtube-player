@@ -42,6 +42,9 @@ function formatStatusOneLiner(state: YouTubePlayerState): string {
  * Instancia singleton global del cliente WebSocket en este proceso de Pi
  */
 let globalClient: YouTubePlayerClient | null = null;
+// The panel entrypoint also activates the player, so both files can load in one
+// session (e.g. settings discovery plus an explicit -e flag) without conflicts.
+let commandRegistered = false;
 
 /**
  * Entrypoint principal de la extensión para Pi
@@ -56,7 +59,8 @@ export default function activate(pi: any): void {
   }
 
   // Registrar comando slash /yt con la API nativa de Pi
-  if (pi?.registerCommand) {
+  if (pi?.registerCommand && !commandRegistered) {
+    commandRegistered = true;
     pi.registerCommand("yt", {
       description: "Controla YouTube Music (/yt [play|pause|next|prev|vol|repeat|shuffle|pip|status|queue|clear|remove|search|likes])",
       handler: async (args: string, ctx: any) => {
