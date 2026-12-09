@@ -98,7 +98,11 @@ function requestStateFromTabs() {
 // --- 2. Mensajería con content-script.js (Pestaña de YouTube Music) ---
 
 // Recibir estado extraído del DOM desde content-script.js y enviarlo a Pi
-chrome.runtime.onMessage.addListener((message, _sender, _sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, _sendResponse) => {
+  if (message && message.type === "SWAP_PIP" && sender?.tab?.id !== undefined) {
+    swapNativePipInPlace(sender.tab.id);
+    return true;
+  }
   if (message && message.type === "PLAYER_STATE") {
     sendToPi({
       type: "PLAYER_STATE",
@@ -203,6 +207,44 @@ async function toggleNativePipWithGesture(tabId) {
     try {
       await chrome.debugger.detach(target);
     } catch (_) {}
+    requestStateFromTabs();
+  }
+}
+
+let swappingPip = false;
+async function swapNativePipInPlace(tabId) {
+  if (swappingPip) return;
+  swappingPip = true;
+  const target = { tabId };
+  try {
+    try {
+      await chrome.debugger.attach(target, "1.3");
+    } catch (_) {}
+    await chrome.debugger.sendCommand(target, "Runtime.evaluate", {
+      expression: `(async () => {
+        const pipEl = document.pictureInPictureElement;
+        if (!pipEl) return { swapped: false };
+        const videos = Array.from(document.querySelectorAll("video"));
+        const active =
+          videos.find((v) => !v.paused && v.videoWidth > 0) ||
+          videos.find((v) => v.videoWidth > 0 && v.readyState >= 2) ||
+          videos[0];
+        if (!active || active === pipEl || active.videoWidth === 0) return { swapped: false };
+        active.removeAttribute("disablepictureinpicture");
+        await active.requestPictureInPicture();
+        return { swapped: true };
+      })()`,
+      userGesture: true,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+  } catch (err) {
+    console.warn("[Pi-YT Background] Error al cambiar video en PiP:", err);
+  } finally {
+    try {
+      await chrome.debugger.detach(target);
+    } catch (_) {}
+    swappingPip = false;
     requestStateFromTabs();
   }
 }
