@@ -50,7 +50,7 @@
 3. Hacé clic en **"Cargar descomprimida" (Load unpacked)**.
 4. Seleccioná la carpeta `extension/` clonada en tu máquina local:
    ```sh
-   path/to/pi-youtube-player/extension
+   <ruta-al-proyecto>/extension
    ```
 5. Abrí `https://music.youtube.com/` o `https://www.youtube.com/`, poné play a cualquier canción o video y el reproductor se sincronizará automáticamente.
 
@@ -87,13 +87,13 @@ El panel **YouTube Player** muestra título, artista y progreso. La primera fila
 Requiere el fork `CinloDev/gentle-shell` con registro compartido de paneles (PR #31 en adelante; el prefijo de `gshc` lo trae desde `gshcup`). El panel se registra solo en el registro global, sin variables de entorno ni imports de Shell:
 
 ```sh
-gshc -e "$HOME/Projects/experiments/pi-youtube-player/dist/gentle-shell-panel.js"
+gshc -e "<ruta-al-proyecto>/dist/gentle-shell-panel.js"
 ```
 
 Para cargarlo siempre, agregá este loader al home que usa tu `gshc` (`~/.gentle-shell/agent/extensions/pi-youtube-player-panel.ts`):
 
 ```typescript
-import activate from "/home/cinlodev/Projects/experiments/pi-youtube-player/dist/gentle-shell-panel.js";
+import activate from "<ruta-al-proyecto>/dist/gentle-shell-panel.js";
 
 export default activate;
 ```
@@ -108,14 +108,15 @@ Ese punto de entrada también enciende el reproductor (`/yt`), así que no cargu
 Para usar Pi sin Shell, cargá el punto de entrada normal y probá `/yt status`:
 
 ```sh
-pi --no-session --no-extensions -e "$HOME/Projects/experiments/pi-youtube-player/dist/index.js"
+pi --no-session --no-extensions -e "<ruta-al-proyecto>/dist/index.js"
 ```
 
 ## Comandos Slash en Pi
 
 | Comando | Acción |
 |---|---|
-| `/yt` o `/yt play` | Alterna entre reproducir y pausar |
+| `/yt` o `/yt toggle` | Alterna entre reproducir y pausar |
+| `/yt play` / `/yt pause` | Reproduce o pausa explícitamente |
 | `/yt next` o `/yt skip` | Salta a la siguiente canción |
 | `/yt prev` o `/yt back` | Vuelve a la canción anterior |
 | `/yt repeat` o `/yt loop` | Cicla modo bucle: desactivado ➡️ toda la lista (`🔁`) ➡️ canción actual (`🔂`) |
@@ -135,13 +136,13 @@ pi --no-session --no-extensions -e "$HOME/Projects/experiments/pi-youtube-player
 ## Documentación Técnica Adicional
 
 <p>
-  <a href="./ARCHITECTURE.md"><img src="docs/readme/card-architecture.svg" width="520" alt="Arquitectura y Protocolo" /></a>
+  <a href="./ARCHITECTURE.md"><img src="docs/readme/card-architecture.svg" width="100%" alt="Arquitectura y Protocolo" /></a>
 </p>
 
 Protocolo WebSocket, adaptadores del DOM y sincronización entre Chrome, el daemon y Pi.
 
 <p>
-  <a href="./ROADMAP.md"><img src="docs/readme/card-roadmap.svg" width="520" alt="Roadmap de Implementación" /></a>
+  <a href="./ROADMAP.md"><img src="docs/readme/card-roadmap.svg" width="100%" alt="Roadmap de Implementación" /></a>
 </p>
 
 Fases completadas, mejoras en curso y próximos pasos del proyecto.
