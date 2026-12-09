@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="580" viewBox="0 0 920 580" role="img" aria-label="Arquitectura de pi-youtube-player: Google Chrome (Manifest V3) conectado por ws://127.0.0.1:7788 a pi-youtube-daemon, retransmitiendo a Pi y Gentle Shell">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#151022"/>
+      <stop offset="1" stop-color="#0d0a14"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e152d"/>
+      <stop offset="1" stop-color="#140e1f"/>
+    </linearGradient>
+    <linearGradient id="pinkEdge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#f095c8"/>
+      <stop offset="1" stop-color="#8e44ad"/>
+    </linearGradient>
+    <marker id="arrowPink" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f095c8"/>
+    </marker>
+    <marker id="arrowLav" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d285ed"/>
+    </marker>
+  </defs>
+
+  <!-- Outer frame -->
+  <rect x="0.5" y="0.5" width="919" height="579" rx="16" fill="url(#bg)" stroke="#39274e"/>
+  <rect x="0.5" y="0.5" width="919" height="40" rx="16" fill="#21182c"/>
+  <rect x="0.5" y="24" width="919" height="16.5" fill="#21182c"/>
+  <line x1="0.5" y1="40.5" x2="919.5" y2="40.5" stroke="#39274e"/>
+  <circle cx="22" cy="20.5" r="4" fill="#f095c8"/>
+  <text x="36" y="24.5" fill="#f8eaf6" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12" font-weight="700" letter-spacing="0.08em">ARQUITECTURA · CHROME MV3 → DAEMON → PI / GENTLE SHELL</text>
+
+  <!-- Tier 1: Google Chrome -->
+  <rect x="44" y="62" width="832" height="222" rx="14" fill="url(#card)" stroke="#563753"/>
+  <text x="64" y="88" fill="#f095c8" font-family="Space Grotesk, system-ui, sans-serif" font-size="16" font-weight="700">Google Chrome (Manifest V3)</text>
+  <text x="856" y="87" text-anchor="end" fill="#9c8cb8" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12">music.youtube.com · youtube.com</text>
+
+  <!-- Chrome layer 1: MAIN World -->
+  <rect x="64" y="104" width="792" height="44" rx="9" fill="#130e1d" stroke="#39274e"/>
+  <circle cx="82" cy="126" r="3.5" fill="#f095c8"/>
+  <text x="96" y="130" fill="#f8eaf6" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="13" font-weight="700">MAIN World (main-world.js)</text>
+  <text x="838" y="130" text-anchor="end" fill="#b7a7d1" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12">ytmusic-player-bar &amp; movie_player API</text>
+
+  <!-- Connector 1-2 -->
+  <line x1="460" y1="150" x2="460" y2="164" stroke="#f095c8" stroke-width="1.5"/>
+  <text x="472" y="161" fill="#9c8cb8" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="11">window.postMessage</text>
+
+  <!-- Chrome layer 2: ISOLATED World -->
+  <rect x="64" y="166" width="792" height="44" rx="9" fill="#130e1d" stroke="#39274e"/>
+  <circle cx="82" cy="188" r="3.5" fill="#d285ed"/>
+  <text x="96" y="192" fill="#f8eaf6" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="13" font-weight="700">ISOLATED World (content-script.js)</text>
+  <text x="838" y="192" text-anchor="end" fill="#b7a7d1" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12">MusicAdapter / StandardAdapter (DOM)</text>
+
+  <!-- Connector 2-3 -->
+  <line x1="460" y1="212" x2="460" y2="226" stroke="#d285ed" stroke-width="1.5"/>
+  <text x="472" y="223" fill="#9c8cb8" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="11">chrome.runtime</text>
+
+  <!-- Chrome layer 3: Background -->
+  <rect x="64" y="228" width="792" height="44" rx="9" fill="#130e1d" stroke="#39274e"/>
+  <circle cx="82" cy="250" r="3.5" fill="#f095c8"/>
+  <text x="96" y="254" fill="#f8eaf6" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="13" font-weight="700">Background Service Worker (background.js)</text>
+  <text x="838" y="254" text-anchor="end" fill="#b7a7d1" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12">Socket local + chrome.debugger (PiP)</text>
+
+  <!-- WS Arrow Chrome <-> Daemon -->
+  <line x1="460" y1="288" x2="460" y2="322" stroke="#f095c8" stroke-width="2" marker-start="url(#arrowPink)" marker-end="url(#arrowPink)"/>
+  <rect x="372" y="295" width="176" height="22" rx="6" fill="#21182c" stroke="#563753"/>
+  <text x="460" y="310" text-anchor="middle" fill="#f095c8" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="11.5" font-weight="700">ws://127.0.0.1:7788</text>
+
+  <!-- Tier 2: Daemon -->
+  <rect x="130" y="328" width="660" height="86" rx="14" fill="url(#card)" stroke="url(#pinkEdge)" stroke-width="1.5"/>
+  <text x="460" y="356" text-anchor="middle" fill="#f8eaf6" font-family="Space Grotesk, system-ui, sans-serif" font-size="17" font-weight="700">pi-youtube-daemon (systemd)</text>
+  <text x="460" y="378" text-anchor="middle" fill="#d285ed" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12">Servidor WebSocket centralizado · Caché de carátulas en /tmp</text>
+  <text x="460" y="398" text-anchor="middle" fill="#9c8cb8" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="11.5">Retención de estado reactivo y broadcast a múltiples terminales</text>
+
+  <!-- Split WS Arrows Daemon <-> Clients -->
+  <path d="M 320 416 L 320 436 L 245 436 L 245 454" fill="none" stroke="#d285ed" stroke-width="1.8" marker-end="url(#arrowLav)"/>
+  <path d="M 600 416 L 600 436 L 675 436 L 675 454" fill="none" stroke="#d285ed" stroke-width="1.8" marker-end="url(#arrowLav)"/>
+  <rect x="372" y="425" width="176" height="22" rx="6" fill="#21182c" stroke="#4b315f"/>
+  <text x="460" y="440" text-anchor="middle" fill="#d285ed" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="11.5" font-weight="700">ws://127.0.0.1:7788</text>
+
+  <!-- Tier 3 Left: Pi + CUTE -->
+  <rect x="44" y="460" width="402" height="96" rx="14" fill="url(#card)" stroke="#4b315f"/>
+  <circle cx="66" cy="486" r="4" fill="#f095c8"/>
+  <text x="80" y="491" fill="#f8eaf6" font-family="Space Grotesk, system-ui, sans-serif" font-size="15.5" font-weight="700">Pi + CUTE Sidebar</text>
+  <text x="64" y="514" fill="#b7a7d1" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12">• dist/index.js · Comandos /yt</text>
+  <text x="64" y="534" fill="#9c8cb8" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12">• Symbol.for('pi-youtube-player')</text>
+
+  <!-- Tier 3 Right: Gentle Shell -->
+  <rect x="474" y="460" width="402" height="96" rx="14" fill="url(#card)" stroke="#4b315f"/>
+  <circle cx="496" cy="486" r="4" fill="#d285ed"/>
+  <text x="510" y="491" fill="#f8eaf6" font-family="Space Grotesk, system-ui, sans-serif" font-size="15.5" font-weight="700">Gentle Shell (YT Tab)</text>
+  <text x="494" y="514" fill="#b7a7d1" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12">• dist/gentle-shell-panel.js · /yt</text>
+  <text x="494" y="534" fill="#9c8cb8" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12">• Panel Violet Deck + Cola interactiva</text>
+</svg>
