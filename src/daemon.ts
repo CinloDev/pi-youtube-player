@@ -46,6 +46,13 @@ export class YouTubeDaemon {
     windowAddress: null,
   };
 
+  private savedPipGeometry: {
+    at: [number, number];
+    size: [number, number];
+    workspaceId: number | null;
+    pinned: boolean;
+  } | null = null;
+
   constructor(port = DEFAULT_PORT, host = DEFAULT_HOST) {
     this.port = port;
     this.host = host;
@@ -166,6 +173,10 @@ export class YouTubeDaemon {
               console.error("[pi-youtube-daemon] Error en Hyprland PiP:", err);
             });
           }
+        } else if (packet.type === "PIP_SAVE_GEOMETRY") {
+          this.savePipGeometry().catch(() => {});
+        } else if (packet.type === "PIP_RESTORE_GEOMETRY") {
+          this.restorePipGeometry().catch(() => {});
         } else if (packet.type === "HEARTBEAT") {
           // Keep-alive silencioso
         }
@@ -266,6 +277,49 @@ export class YouTubeDaemon {
       await this.hyprDispatch(`hl.dsp.window.resize({ window = "${wRef}", x = ${pipW}, y = ${pipH} })`);
       await this.hyprDispatch(`hl.dsp.window.move({ window = "${wRef}", x = ${targetX}, y = ${targetY} })`);
       if (!pipWin.pinned) {
+        await this.hyprDispatch(`hl.dsp.window.pin({ window = "${wRef}" })`);
+      }
+      if (activeWin?.address && activeWin.address !== pipWin.address) {
+        await this.hyprDispatch(`hl.dsp.focus({ window = "address:${activeWin.address}" })`);
+      }
+      break;
+    }
+  }
+
+  /** Remembers where the PiP window is so a refreshed PiP can be put back. */
+  private async savePipGeometry(): Promise<void> {
+    const clients = await this.runHyprJson<any[]>("clients");
+    const pipWin = clients ? this.findPipWindow(clients) : null;
+    if (!pipWin || !Array.isArray(pipWin.at) || !Array.isArray(pipWin.size)) return;
+    this.savedPipGeometry = {
+      at: [pipWin.at[0], pipWin.at[1]],
+      size: [pipWin.size[0], pipWin.size[1]],
+      workspaceId: pipWin.workspace?.id ?? null,
+      pinned: Boolean(pipWin.pinned),
+    };
+  }
+
+  /** Puts the freshly created PiP window back where the previous one was. */
+  private async restorePipGeometry(): Promise<void> {
+    const saved = this.savedPipGeometry;
+    if (!saved) return;
+    const activeWin = await this.runHyprJson<any>("activewindow");
+    for (const delay of [200, 450, 900, 1500]) {
+      await new Promise((r) => setTimeout(r, delay));
+      const clients = await this.runHyprJson<any[]>("clients");
+      const pipWin = clients ? this.findPipWindow(clients) : null;
+      if (!pipWin) continue;
+
+      const wRef = `address:${pipWin.address}`;
+      if (saved.workspaceId !== null && pipWin.workspace?.id !== saved.workspaceId) {
+        await this.hyprDispatch(`hl.dsp.window.move({ window = "${wRef}", workspace = "${saved.workspaceId}", follow = false })`);
+      }
+      if (!pipWin.floating) {
+        await this.hyprDispatch(`hl.dsp.window.float({ window = "${wRef}", action = "set" })`);
+      }
+      await this.hyprDispatch(`hl.dsp.window.resize({ window = "${wRef}", x = ${saved.size[0]}, y = ${saved.size[1]} })`);
+      await this.hyprDispatch(`hl.dsp.window.move({ window = "${wRef}", x = ${saved.at[0]}, y = ${saved.at[1]} })`);
+      if (saved.pinned && !pipWin.pinned) {
         await this.hyprDispatch(`hl.dsp.window.pin({ window = "${wRef}" })`);
       }
       if (activeWin?.address && activeWin.address !== pipWin.address) {
