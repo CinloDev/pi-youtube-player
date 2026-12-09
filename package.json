@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
+    "test": "pnpm run build && node --test tests/*.test.mjs",
     "watch": "tsc --watch",
     "daemon": "node dist/daemon.js",
     "prepublishOnly": "pnpm run build"
