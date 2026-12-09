@@ -136,13 +136,13 @@ pi --no-session --no-extensions -e "<ruta-al-proyecto>/dist/index.js"
 ## Documentación Técnica Adicional
 
 <p>
-  <a href="./ARCHITECTURE.md"><img src="docs/readme/card-architecture.svg" width="520" alt="Arquitectura y Protocolo" /></a>
+  <a href="./ARCHITECTURE.md"><img src="docs/readme/card-architecture.svg" width="100%" alt="Arquitectura y Protocolo" /></a>
 </p>
 
 Protocolo WebSocket, adaptadores del DOM y sincronización entre Chrome, el daemon y Pi.
 
 <p>
-  <a href="./ROADMAP.md"><img src="docs/readme/card-roadmap.svg" width="520" alt="Roadmap de Implementación" /></a>
+  <a href="./ROADMAP.md"><img src="docs/readme/card-roadmap.svg" width="100%" alt="Roadmap de Implementación" /></a>
 </p>
 
 Fases completadas, mejoras en curso y próximos pasos del proyecto.
