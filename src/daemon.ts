@@ -299,29 +299,37 @@ export class YouTubeDaemon {
     };
   }
 
-  /** Puts the freshly created PiP window back where the previous one was. */
+  /**
+   * Puts the freshly created PiP window back where the previous one was.
+   * Polls tightly so the window is moved as soon as it maps, keeping the
+   * visible jump to a minimum.
+   */
   private async restorePipGeometry(): Promise<void> {
     const saved = this.savedPipGeometry;
     if (!saved) return;
     const activeWin = await this.runHyprJson<any>("activewindow");
-    for (const delay of [200, 450, 900, 1500]) {
-      await new Promise((r) => setTimeout(r, delay));
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
       const clients = await this.runHyprJson<any[]>("clients");
       const pipWin = clients ? this.findPipWindow(clients) : null;
       if (!pipWin) continue;
 
       const wRef = `address:${pipWin.address}`;
-      if (saved.workspaceId !== null && pipWin.workspace?.id !== saved.workspaceId) {
-        await this.hyprDispatch(`hl.dsp.window.move({ window = "${wRef}", workspace = "${saved.workspaceId}", follow = false })`);
-      }
       if (!pipWin.floating) {
         await this.hyprDispatch(`hl.dsp.window.float({ window = "${wRef}", action = "set" })`);
       }
-      await this.hyprDispatch(`hl.dsp.window.resize({ window = "${wRef}", x = ${saved.size[0]}, y = ${saved.size[1]} })`);
-      await this.hyprDispatch(`hl.dsp.window.move({ window = "${wRef}", x = ${saved.at[0]}, y = ${saved.at[1]} })`);
-      if (saved.pinned && !pipWin.pinned) {
-        await this.hyprDispatch(`hl.dsp.window.pin({ window = "${wRef}" })`);
+      const moves = [
+        this.hyprDispatch(`hl.dsp.window.resize({ window = "${wRef}", x = ${saved.size[0]}, y = ${saved.size[1]} })`),
+        this.hyprDispatch(`hl.dsp.window.move({ window = "${wRef}", x = ${saved.at[0]}, y = ${saved.at[1]} })`),
+      ];
+      if (saved.workspaceId !== null && pipWin.workspace?.id !== saved.workspaceId) {
+        moves.push(this.hyprDispatch(`hl.dsp.window.move({ window = "${wRef}", workspace = "${saved.workspaceId}", follow = false })`));
       }
+      if (saved.pinned && !pipWin.pinned) {
+        moves.push(this.hyprDispatch(`hl.dsp.window.pin({ window = "${wRef}" })`));
+      }
+      await Promise.all(moves);
       if (activeWin?.address && activeWin.address !== pipWin.address) {
         await this.hyprDispatch(`hl.dsp.focus({ window = "address:${activeWin.address}" })`);
       }
