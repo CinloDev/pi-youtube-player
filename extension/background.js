@@ -212,34 +212,51 @@ async function toggleNativePipWithGesture(tabId) {
 }
 
 /**
- * Reopens PiP after a track without video (black window) was followed by one
- * with video. Exits the stale PiP window and requests a fresh one with a gesture.
+ * Recovers a stale (black) PiP window after an audio-only track was followed by
+ * one with video. First tries to swap the PiP content in place (requesting PiP
+ * on a different <video> keeps the window where it is). If the element is the
+ * same one, falls back to exit + re-request and restores the window geometry.
  */
 let refreshingPip = false;
 async function refreshNativePip(tabId) {
   if (refreshingPip) return;
   refreshingPip = true;
   const target = { tabId };
+  const evaluate = (expression) =>
+    chrome.debugger.sendCommand(target, "Runtime.evaluate", {
+      expression,
+      userGesture: true,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+  let recreated = false;
   try {
     try {
       await chrome.debugger.attach(target, "1.3");
     } catch (_) {}
-    sendToPi({ type: "PIP_SAVE_GEOMETRY", timestamp: Date.now() });
-    await new Promise((r) => setTimeout(r, 150));
-    await chrome.debugger.sendCommand(target, "Runtime.evaluate", {
-      expression: `(async () => {
-        if (!document.pictureInPictureElement) return { isPip: false };
+
+    const swap = await evaluate(`(async () => {
+      const video = document.querySelector("video");
+      if (!document.pictureInPictureElement || !video || video.videoWidth === 0) return { done: true };
+      if (document.pictureInPictureElement === video) return { done: false };
+      video.removeAttribute("disablepictureinpicture");
+      await video.requestPictureInPicture();
+      return { done: true };
+    })()`);
+
+    if (swap?.result?.value?.done === false) {
+      recreated = true;
+      sendToPi({ type: "PIP_SAVE_GEOMETRY", timestamp: Date.now() });
+      await new Promise((r) => setTimeout(r, 150));
+      await evaluate(`(async () => {
         await document.exitPictureInPicture();
         const video = document.querySelector("video");
         if (!video || video.videoWidth === 0) return { isPip: false };
         video.removeAttribute("disablepictureinpicture");
         await video.requestPictureInPicture();
         return { isPip: Boolean(document.pictureInPictureElement) };
-      })()`,
-      userGesture: true,
-      awaitPromise: true,
-      returnByValue: true,
-    });
+      })()`);
+    }
   } catch (err) {
     console.warn("[Pi-YT Background] Error al refrescar Picture-in-Picture:", err);
   } finally {
@@ -247,7 +264,7 @@ async function refreshNativePip(tabId) {
       await chrome.debugger.detach(target);
     } catch (_) {}
     refreshingPip = false;
-    sendToPi({ type: "PIP_RESTORE_GEOMETRY", timestamp: Date.now() });
+    if (recreated) sendToPi({ type: "PIP_RESTORE_GEOMETRY", timestamp: Date.now() });
     requestStateFromTabs();
   }
 }
