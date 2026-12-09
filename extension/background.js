@@ -98,7 +98,11 @@ function requestStateFromTabs() {
 // --- 2. Mensajería con content-script.js (Pestaña de YouTube Music) ---
 
 // Recibir estado extraído del DOM desde content-script.js y enviarlo a Pi
-chrome.runtime.onMessage.addListener((message, _sender, _sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, _sendResponse) => {
+  if (message && message.type === "REFRESH_PIP" && sender?.tab?.id !== undefined) {
+    refreshNativePip(sender.tab.id);
+    return true;
+  }
   if (message && message.type === "PLAYER_STATE") {
     sendToPi({
       type: "PLAYER_STATE",
@@ -203,6 +207,44 @@ async function toggleNativePipWithGesture(tabId) {
     try {
       await chrome.debugger.detach(target);
     } catch (_) {}
+    requestStateFromTabs();
+  }
+}
+
+/**
+ * Reopens PiP after a track without video (black window) was followed by one
+ * with video. Exits the stale PiP window and requests a fresh one with a gesture.
+ */
+let refreshingPip = false;
+async function refreshNativePip(tabId) {
+  if (refreshingPip) return;
+  refreshingPip = true;
+  const target = { tabId };
+  try {
+    try {
+      await chrome.debugger.attach(target, "1.3");
+    } catch (_) {}
+    await chrome.debugger.sendCommand(target, "Runtime.evaluate", {
+      expression: `(async () => {
+        if (!document.pictureInPictureElement) return { isPip: false };
+        await document.exitPictureInPicture();
+        const video = document.querySelector("video");
+        if (!video || video.videoWidth === 0) return { isPip: false };
+        video.removeAttribute("disablepictureinpicture");
+        await video.requestPictureInPicture();
+        return { isPip: Boolean(document.pictureInPictureElement) };
+      })()`,
+      userGesture: true,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+  } catch (err) {
+    console.warn("[Pi-YT Background] Error al refrescar Picture-in-Picture:", err);
+  } finally {
+    try {
+      await chrome.debugger.detach(target);
+    } catch (_) {}
+    refreshingPip = false;
     requestStateFromTabs();
   }
 }

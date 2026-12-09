@@ -41,6 +41,27 @@
     }
   }
 
+  // Audio-only tracks leave the PiP window black, and it never recovers when the
+  // next track has video. Detect the 0 -> >0 width transition while PiP is open
+  // and ask the background worker to reopen PiP (it can provide a user gesture).
+  let lastVideoWidth = 0;
+  document.addEventListener(
+    "resize",
+    (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLVideoElement)) return;
+      const width = target.videoWidth;
+      const recovered = lastVideoWidth === 0 && width > 0;
+      lastVideoWidth = width;
+      if (recovered && document.pictureInPictureElement) {
+        try {
+          chrome.runtime.sendMessage({ type: "REFRESH_PIP" });
+        } catch (_) {}
+      }
+    },
+    true
+  );
+
   function sendToMainWorld(action, payload) {
     try {
       window.postMessage({ source: "PI_YT_CONTENT", action, payload }, "*");
