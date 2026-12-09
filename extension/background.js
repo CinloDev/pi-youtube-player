@@ -224,6 +224,8 @@ async function refreshNativePip(tabId) {
     try {
       await chrome.debugger.attach(target, "1.3");
     } catch (_) {}
+    sendToPi({ type: "PIP_SAVE_GEOMETRY", timestamp: Date.now() });
+    await new Promise((r) => setTimeout(r, 150));
     await chrome.debugger.sendCommand(target, "Runtime.evaluate", {
       expression: `(async () => {
         if (!document.pictureInPictureElement) return { isPip: false };
@@ -245,6 +247,7 @@ async function refreshNativePip(tabId) {
       await chrome.debugger.detach(target);
     } catch (_) {}
     refreshingPip = false;
+    sendToPi({ type: "PIP_RESTORE_GEOMETRY", timestamp: Date.now() });
     requestStateFromTabs();
   }
 }

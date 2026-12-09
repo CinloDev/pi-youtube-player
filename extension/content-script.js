@@ -45,6 +45,53 @@
   // next track has video. Detect the 0 -> >0 width transition while PiP is open
   // and ask the background worker to reopen PiP (it can provide a user gesture).
   let lastVideoWidth = 0;
+  let videoToggleRetry = null;
+
+  // YouTube Music resets the Song/Video toggle to "Song" on every track change.
+  // While PiP is open, switch back to Video so the next track keeps showing
+  // its video. Tracks without a video have no toggle, so this is a no-op there.
+  function clickVideoToggle() {
+    const candidates = Array.from(
+      document.querySelectorAll(
+        "ytmusic-av-toggle button, .av-toggle button, ytmusic-av-toggle tp-yt-paper-button, .video-button.ytmusic-av-toggle, [aria-label*='Video' i], [aria-label*='Vídeo' i]"
+      )
+    );
+    const videoBtn = candidates.find((el) => {
+      const t = (el.textContent || el.getAttribute("aria-label") || "").trim().toLowerCase();
+      return t === "video" || t === "vídeo" || t.includes("cambiar a video") || t.includes("switch to video");
+    });
+    if (videoBtn && typeof videoBtn.click === "function") {
+      videoBtn.click();
+      return true;
+    }
+    return false;
+  }
+
+  document.addEventListener(
+    "loadedmetadata",
+    (event) => {
+      const target = event.target;
+      if (!isMusic || !(target instanceof HTMLVideoElement)) return;
+      if (!document.pictureInPictureElement || target.videoWidth > 0) return;
+      if (videoToggleRetry) clearInterval(videoToggleRetry);
+      let attempts = 0;
+      videoToggleRetry = setInterval(() => {
+        attempts += 1;
+        const video = getVideoElement();
+        if (
+          attempts > 10 ||
+          !document.pictureInPictureElement ||
+          (video && video.videoWidth > 0) ||
+          clickVideoToggle()
+        ) {
+          clearInterval(videoToggleRetry);
+          videoToggleRetry = null;
+        }
+      }, 300);
+    },
+    true
+  );
+
   document.addEventListener(
     "resize",
     (event) => {
