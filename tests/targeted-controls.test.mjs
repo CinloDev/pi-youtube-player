@@ -155,15 +155,21 @@ test('legacy actions keep the existing unguarded dispatch shape', () => {
   }
 });
 
-function adapter(hostname, { playlist = false } = {}) {
+function adapter(hostname, { nativeShuffle = false, playlist = false, external = false, nativeAria = null } = {}) {
   const video = { loop: false, paused: false, ended: false, readyState: 4, volume: 0.5, duration: 100, currentTime: 10, addEventListener() {} };
   let repeat = 'NONE', shuffle = 'false', receive, repeatAvailable = true, shuffleAvailable = true;
   let repeatClicks = 0, shuffleClicks = 0;
   const sent = [], location = { hostname, href: `https://${hostname}/watch?v=fixture`, search: '?v=fixture' };
   const repeatButton = { click() { repeatClicks++; repeat = 'ALL'; } };
-  const shuffleButton = { classList: { contains: () => false }, getAttribute: name => name === 'aria-pressed' ? shuffle : null,
+  const shuffleButton = { classList: { contains: () => false }, getAttribute: name => name === 'aria-pressed' ? (nativeShuffle ? nativeAria : shuffle) : null,
     click() { shuffleClicks++; shuffle = shuffle === 'true' ? 'false' : 'true'; } };
-  const bar = { getAttribute: name => name === 'repeat-mode' ? repeat : null, hasAttribute: () => false };
+  const shuffleWrapper = { classList: { contains: () => false }, getAttribute: () => null,
+    querySelector: selector => selector === 'button' ? shuffleButton : null,
+    click() { assert.fail('Shuffle must click the native button'); } };
+  const bar = { getAttribute: name => name === 'repeat-mode' ? repeat : name === 'shuffle-on' && nativeShuffle && shuffle === 'true' ? '' : null,
+    hasAttribute: name => name === 'shuffle-on' && nativeShuffle && shuffle === 'true',
+    querySelector: selector => selector === '.shuffle' && nativeShuffle && !external && shuffleAvailable ? shuffleWrapper : null,
+    contains: node => !external && node === shuffleWrapper };
   const document = {
     title: 'Fixture - YouTube', addEventListener() {},
     querySelectorAll: selector => selector === 'video' ? [video] : [],
@@ -172,7 +178,7 @@ function adapter(hostname, { playlist = false } = {}) {
       if (selector === 'ytmusic-player-bar') return hostname === 'music.youtube.com' ? bar : null;
       if (selector.includes('.repeat') || selector.includes("'Loop'")) return repeatAvailable && hostname === 'music.youtube.com' ? repeatButton : null;
       if (selector === 'ytd-playlist-panel-renderer') return playlist ? { querySelectorAll: () => [] } : null;
-      if (selector.includes('.shuffle') && hostname === 'music.youtube.com') return shuffleAvailable ? shuffleButton : null;
+      if (selector.includes('.shuffle') && hostname === 'music.youtube.com') return shuffleAvailable ? (nativeShuffle ? shuffleWrapper : shuffleButton) : null;
       if (selector.includes("'Shuffle'") && playlist) return shuffleAvailable ? shuffleButton : null;
       return null;
     },
@@ -185,6 +191,7 @@ function adapter(hostname, { playlist = false } = {}) {
   });
   return { video, location, request() { receive({ type: 'REQUEST_STATE' }); return sent.at(-1).playbackControls; },
     disable() { repeatAvailable = false; shuffleAvailable = false; },
+    disableNativeShuffle() { shuffleButton.disabled = true; },
     send(action) { receive({ type: 'TARGETED_CONTROL', action, page: location.href }); },
     oldPage(action) { receive({ type: 'TARGETED_CONTROL', action, page: 'https://example.invalid/' }); },
     clicks() { return [repeatClicks, shuffleClicks]; } };
@@ -201,6 +208,25 @@ test('Music actions use the same controls as their readback; missing or unobserv
   assert.deepEqual(m.request(), {});
   m.send('REPEAT'); m.send('SHUFFLE');
   assert.deepEqual(m.clicks(), [1, 1]);
+});
+
+test('Music reads native Shuffle on the player bar and clicks only its usable native button', () => {
+  const m = adapter('music.youtube.com', { nativeShuffle: true, nativeAria: 'false' });
+  assert.deepEqual(m.request(), { repeatMode: 'NONE', shuffle: false });
+  m.send('SHUFFLE');
+  assert.deepEqual(m.request(), { repeatMode: 'NONE', shuffle: true });
+  m.send('SHUFFLE');
+  assert.deepEqual(m.request(), { repeatMode: 'NONE', shuffle: false });
+  assert.deepEqual(m.clicks(), [0, 2]);
+  m.disableNativeShuffle();
+  assert.deepEqual(m.request(), { repeatMode: 'NONE' });
+  m.send('SHUFFLE');
+  assert.deepEqual(m.clicks(), [0, 2]);
+
+  const decoy = adapter('music.youtube.com', { nativeShuffle: true, external: true, nativeAria: 'true' });
+  assert.deepEqual(decoy.request(), { repeatMode: 'NONE' });
+  decoy.send('SHUFFLE');
+  assert.deepEqual(decoy.clicks(), [0, 0]);
 });
 
 test('ordinary YouTube playlist Shuffle still uses the pressed state of its own control', () => {
