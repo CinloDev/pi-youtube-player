@@ -658,16 +658,62 @@
   // Seleccionar adapter activo
   const adapter = isMusic ? MusicAdapter : StandardAdapter;
 
+  function availableButton(button) {
+    return button && typeof button.click === "function" && !button.disabled && button.getAttribute?.("aria-disabled") !== "true" ? button : null;
+  }
+
+  function pressed(button) {
+    const value = button?.getAttribute("aria-pressed");
+    return value === "true" ? true : value === "false" ? false : undefined;
+  }
+
+  // Only advertise actions whose observed value and operation refer to the same control.
+  function playbackControls() {
+    const video = getVideoElement();
+    if (!video) return {};
+    if (isMusic) {
+      const bar = document.querySelector("ytmusic-player-bar");
+      const mode = bar?.getAttribute("repeat-mode") || bar?.getAttribute("repeat-mode_");
+      const repeat = availableButton(document.querySelector(".repeat.ytmusic-player-bar, #right-controls .repeat"));
+      const shuffle = availableButton(document.querySelector(".shuffle.ytmusic-player-bar, #right-controls .shuffle"));
+      return { repeat, repeatMode: repeat && ["NONE", "ALL", "ONE"].includes(mode) ? mode : undefined,
+        shuffle, shuffleOn: pressed(shuffle) };
+    }
+    const playlist = document.querySelector("ytd-playlist-panel-renderer");
+    const loop = availableButton(document.querySelector("ytd-playlist-panel-renderer [aria-label*='Bucle' i], ytd-playlist-panel-renderer [aria-label*='Loop' i]"));
+    const loopOn = pressed(loop);
+    const shuffle = availableButton(document.querySelector("ytd-playlist-panel-renderer [aria-label*='Aleatorio' i], ytd-playlist-panel-renderer [aria-label*='Shuffle' i]"));
+    if (playlist || loop || shuffle) {
+      const repeatMode = loopOn === true && !video.loop ? "ALL" : loopOn === false && !video.loop ? "NONE" : undefined;
+      return { repeat: loop, repeatMode, shuffle, shuffleOn: pressed(shuffle) };
+    }
+    return { repeatVideo: video, repeatMode: video.loop ? "ONE" : "NONE" };
+  }
+
   function sendFullState() {
     const state = adapter.extractMetadata();
-    if (state && typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+    if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+      const { repeatMode, shuffleOn } = state ? playbackControls() : {};
       chrome.runtime.sendMessage({
         type: "PLAYER_STATE",
         data: state,
+        playbackControls: state ? { repeatMode, shuffle: shuffleOn } : null,
       }).catch(() => {
         // Ignorar si background se está reconectando
       });
     }
+  }
+
+  function handleTargetedControl(packet) {
+    if (packet.page !== window.location.href) return;
+    const controls = playbackControls();
+    if (packet.action === "REPEAT" && controls.repeatMode !== undefined) {
+      if (controls.repeatVideo) controls.repeatVideo.loop = !controls.repeatVideo.loop;
+      else controls.repeat?.click();
+    } else if (packet.action === "SHUFFLE" && controls.shuffleOn !== undefined) {
+      controls.shuffle?.click();
+    } else return;
+    setTimeout(sendFullState, 250);
   }
 
   // --- Manejo de comandos ---
@@ -765,6 +811,10 @@
       console.log("[Pi-YT Content] Mensaje recibido:", packet?.type, packet?.action);
       if (packet?.type === "REQUEST_STATE") {
         sendFullState();
+        return;
+      }
+      if (packet?.type === "TARGETED_CONTROL") {
+        handleTargetedControl(packet);
         return;
       }
       handleIncomingCommand(packet);

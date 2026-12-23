@@ -9,6 +9,11 @@ const WS_URL = "ws://127.0.0.1:7788";
 let socket = null;
 let isConnecting = false;
 let heartbeatTimer = null;
+let controlSession = "";
+let controlSequence = 0;
+let selectedControls = null;
+const CONTROL_TTL_MS = 3000;
+const PLAYER_TABS = { url: ["https://music.youtube.com/*", "https://www.youtube.com/*"] };
 
 console.log("[Pi-YT Background] Service Worker iniciado.");
 
@@ -25,6 +30,8 @@ function connectWebSocket() {
 
     socket.onopen = () => {
       isConnecting = false;
+      controlSession = crypto.randomUUID();
+      selectedControls = null;
       console.log("[Pi-YT Background] Conectado exitosamente con Pi en", WS_URL);
       sendToPi({
         type: "CLIENT_CONNECTED",
@@ -46,6 +53,7 @@ function connectWebSocket() {
     };
 
     socket.onclose = () => {
+      selectedControls = null;
       socket = null;
       isConnecting = false;
       setTimeout(connectWebSocket, 3000);
@@ -98,16 +106,72 @@ function requestStateFromTabs() {
 // --- 2. Mensajería con content-script.js (Pestaña de YouTube Music) ---
 
 // Recibir estado extraído del DOM desde content-script.js y enviarlo a Pi
-chrome.runtime.onMessage.addListener((message, _sender, _sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, _sendResponse) => {
   if (message && message.type === "PLAYER_STATE") {
-    sendToPi({
-      type: "PLAYER_STATE",
-      data: message.data,
-      timestamp: Date.now(),
-    });
+    const observedAt = Date.now();
+    // Legacy consumers receive player reports once, in arrival order, without waiting for tab selection.
+    if (message.data) sendToPi({ type: "PLAYER_STATE", data: message.data, timestamp: observedAt });
+    if (Object.hasOwn(message, "playbackControls")) publishSelectedControls(message, sender, observedAt);
   }
   return true;
 });
+
+function preferredTab(tabs) {
+  return [...(tabs ?? [])].sort((a, b) => {
+    if (a.audible && !b.audible) return -1;
+    if (!a.audible && b.audible) return 1;
+    if (a.active && !b.active) return -1;
+    if (!a.active && b.active) return 1;
+    return 0;
+  })[0];
+}
+
+function publishSelectedControls(message, sender, observedAt) {
+  const { documentId, tab, frameId, url } = sender;
+  if (frameId !== 0 || (sender.documentLifecycle && sender.documentLifecycle !== "active") || tab?.id === undefined) return;
+  const session = controlSession;
+  const observationSerial = ++controlSequence;
+  chrome.tabs.query(PLAYER_TABS, tabs => {
+    if (session !== controlSession || !socket || socket.readyState !== WebSocket.OPEN) return;
+    const targetTab = preferredTab(tabs);
+    if (selectedControls && observationSerial < selectedControls.serial) return;
+    if (targetTab?.id !== tab.id || targetTab.url !== url) {
+      if (selectedControls && (targetTab?.id !== selectedControls.tabId || targetTab.url !== selectedControls.page)) {
+        const hadObservation = Boolean(selectedControls.observation);
+        selectedControls = { serial: observationSerial };
+        if (hadObservation) sendToPi({ type: "PLAYBACK_CONTROLS", data: null });
+      }
+      return;
+    }
+    const report = message.playbackControls;
+    const repeatMode = ["NONE", "ALL", "ONE"].includes(report?.repeatMode) ? report.repeatMode : undefined;
+    const shuffle = typeof report?.shuffle === "boolean" ? report.shuffle : undefined;
+    const previous = selectedControls;
+    const same = previous?.tabId === tab.id && previous.documentId === documentId && previous.page === url;
+    const observation = typeof documentId === "string" && (repeatMode !== undefined || shuffle !== undefined)
+      ? { target: same && previous.observation ? previous.observation.target : `${session}:${observationSerial}`, observedAt,
+          title: typeof message.data?.title === "string" ? message.data.title.slice(0, 240) : "", repeatMode, shuffle }
+      : null;
+    selectedControls = { tabId: tab.id, documentId, page: url, observation, serial: observationSerial };
+    if (observation || previous?.observation) sendToPi({ type: "PLAYBACK_CONTROLS", data: observation });
+  });
+}
+
+function dispatchTargetedControl(packet, tab) {
+  const binding = selectedControls;
+  const observation = binding?.observation;
+  if (!observation || packet.controlTarget !== observation.target) return;
+  if (tab?.id !== binding.tabId || tab?.url !== binding.page) {
+    selectedControls = { serial: ++controlSequence };
+    sendToPi({ type: "PLAYBACK_CONTROLS", data: null });
+    return;
+  }
+  if (Date.now() - observation.observedAt >= CONTROL_TTL_MS) return;
+  if (packet.action === "REPEAT" ? observation.repeatMode === undefined
+    : packet.action !== "SHUFFLE" || observation.shuffle === undefined) return;
+  chrome.tabs.sendMessage(binding.tabId, { type: "TARGETED_CONTROL", action: packet.action, page: binding.page },
+    { documentId: binding.documentId }).catch(() => {});
+}
 
 /**
  * Abre o cierra la ventana nativa Picture-in-Picture de Chrome inyectando
@@ -229,32 +293,24 @@ function sendMessageWithAutoReinject(tabId, packet) {
 function handleIncomingCommand(packet) {
   if (!packet || packet.type !== "COMMAND") return;
 
-  chrome.tabs.query({ url: ["https://music.youtube.com/*", "https://www.youtube.com/*"] }, (tabs) => {
-    if (!tabs || tabs.length === 0) {
+  chrome.tabs.query(PLAYER_TABS, (tabs) => {
+    const bestTab = preferredTab(tabs);
+    if (Object.hasOwn(packet, "controlTarget")) {
+      dispatchTargetedControl(packet, bestTab);
+      return;
+    }
+    if (!bestTab) {
       console.warn("[Pi-YT Background] No se encontraron pestañas de YouTube abiertas para despachar comando:", packet.action);
       return;
     }
 
-    // Priorizar pestañas: primero la que esté sonando activamente (audible), sino la activa en ventana, sino la primera
-    const targetTabs = [...tabs].sort((a, b) => {
-      if (a.audible && !b.audible) return -1;
-      if (!a.audible && b.audible) return 1;
-      if (a.active && !b.active) return -1;
-      if (!a.active && b.active) return 1;
-      return 0;
-    });
-
     if (packet.action === "TOGGLE_PIP") {
-      const targetTab = targetTabs[0];
-      if (targetTab && targetTab.id !== undefined) {
-        toggleNativePipWithGesture(targetTab.id);
-      }
+      if (bestTab.id !== undefined) toggleNativePipWithGesture(bestTab.id);
       return;
     }
 
     // Para comandos de reproducción, enviar a la pestaña prioritaria si hay varias abiertas
-    const bestTab = targetTabs[0];
-    if (bestTab && bestTab.id !== undefined) {
+    if (bestTab.id !== undefined) {
       console.log("[Pi-YT Background] Enviando comando a pestaña:", packet.action, bestTab.url);
       sendMessageWithAutoReinject(bestTab.id, packet);
     }
