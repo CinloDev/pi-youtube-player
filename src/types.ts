@@ -22,6 +22,14 @@ export type RepeatMode = "NONE" | "ALL" | "ONE";
 
 export type PlatformSource = "youtube" | "music";
 
+export interface PlaybackControlsObservation {
+  target: string;
+  observedAt: number;
+  title?: string;
+  repeatMode?: RepeatMode;
+  shuffle?: boolean;
+}
+
 /**
  * Estado completo del reproductor de YouTube / YouTube Music
  */
@@ -73,6 +81,7 @@ export type PlayerCommandAction =
 export interface PlayerCommandPacket {
   type: "COMMAND";
   action: PlayerCommandAction;
+  controlTarget?: string;
   payload?: {
     value?: number; // Para volumen (0-100) o seek (segundos)
     index?: number; // Para PLAY_INDEX o REMOVE_INDEX en la cola
@@ -94,6 +103,10 @@ export type UpstreamPacket =
       type: "PLAYER_STATE";
       data: Partial<YouTubePlayerState>;
       timestamp: number;
+    }
+  | {
+      type: "PLAYBACK_CONTROLS";
+      data: PlaybackControlsObservation | null;
     }
   | {
       type: "HEARTBEAT";

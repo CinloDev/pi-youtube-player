@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { WebSocket, WebSocketServer } from "ws";
 import { CoverArtManager } from "./cover-art.js";
-import type { PlayerCommandPacket, UpstreamPacket, YouTubePlayerState } from "./types.js";
+import type { PlaybackControlsObservation, PlayerCommandPacket, UpstreamPacket, YouTubePlayerState } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -35,6 +35,7 @@ export class YouTubeDaemon {
   private sockets: Set<WebSocket> = new Set();
   private lastState: YouTubePlayerState = { ...INITIAL_STATE };
   private browserSocket: WebSocket | null = null;
+  private playbackControls: PlaybackControlsObservation | null = null;
   private coverArtManager = new CoverArtManager();
   private hyprPipState: {
     active: boolean;
@@ -93,6 +94,7 @@ export class YouTubeDaemon {
       };
       if (socket.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify(initPacket));
+        if (this.playbackControls) socket.send(JSON.stringify({ type: "PLAYBACK_CONTROLS", data: this.playbackControls }));
       }
     }
 
@@ -107,7 +109,7 @@ export class YouTubeDaemon {
         if (packet.type === "CLIENT_CONNECTED") {
           const clientStr = String(packet.client || "");
           if (clientStr.toLowerCase().includes("chrome") || clientStr.toLowerCase().includes("extension")) {
-            this.browserSocket = socket;
+            this.selectBrowser(socket);
             console.log(`[pi-youtube-daemon] Navegador Chrome conectado: ${clientStr}`);
           } else {
             console.log(`[pi-youtube-daemon] Terminal cliente conectada: ${clientStr || "Desconocido"}`);
@@ -118,7 +120,7 @@ export class YouTubeDaemon {
           this.broadcast(packet, socket);
         } else if (packet.type === "PLAYER_STATE") {
           // Actualización de estado (proviene de Chrome)
-          this.browserSocket = socket;
+          this.selectBrowser(socket);
           const previousThumbUrl = this.lastState.thumbnailUrl;
           this.lastState = {
             ...this.lastState,
@@ -156,7 +158,23 @@ export class YouTubeDaemon {
               connectedClients: 1,
             },
           });
+        } else if (packet.type === "PLAYBACK_CONTROLS") {
+          if (socket !== this.browserSocket) return;
+          this.playbackControls = packet.data ?? null;
+          this.broadcast({ type: "PLAYBACK_CONTROLS", data: this.playbackControls }, socket);
         } else if (packet.type === "COMMAND") {
+          if (Object.hasOwn(packet, "controlTarget")) {
+            const controls = this.playbackControls;
+            const age = Date.now() - (controls?.observedAt ?? 0);
+            const supported = packet.action === "REPEAT" ? controls?.repeatMode !== undefined
+              : packet.action === "SHUFFLE" && typeof controls?.shuffle === "boolean";
+            if (controls && typeof packet.controlTarget === "string" && packet.controlTarget === controls.target
+              && age >= 0 && age < 3000 && supported
+              && this.browserSocket !== socket && this.browserSocket?.readyState === WebSocket.OPEN) {
+              this.browserSocket.send(JSON.stringify(packet));
+            }
+            return;
+          }
           // Comando enviado desde cualquier terminal de Pi
           console.log(`[pi-youtube-daemon] Comando recibido: ${packet.action}`);
           // Reenviar a Chrome y a los demás clientes
@@ -180,11 +198,8 @@ export class YouTubeDaemon {
         this.browserSocket = null;
         console.log("[pi-youtube-daemon] Navegador desconectado.");
         this.lastState.status = "disconnected";
-        this.broadcast({
-          type: "PLAYER_STATE",
-          data: { status: "disconnected" },
-          timestamp: Date.now(),
-        });
+        this.broadcast({ type: "PLAYER_STATE", data: { status: "disconnected" }, timestamp: Date.now() });
+        this.revokePlaybackControls(socket);
       }
     });
 
@@ -192,8 +207,21 @@ export class YouTubeDaemon {
       this.sockets.delete(socket);
       if (this.browserSocket === socket) {
         this.browserSocket = null;
+        this.revokePlaybackControls(socket);
       }
     });
+  }
+
+  private selectBrowser(socket: WebSocket): void {
+    if (socket === this.browserSocket) return;
+    this.browserSocket = socket;
+    this.revokePlaybackControls(socket);
+  }
+
+  private revokePlaybackControls(socket: WebSocket): void {
+    if (!this.playbackControls) return;
+    this.playbackControls = null;
+    this.broadcast({ type: "PLAYBACK_CONTROLS", data: null }, socket);
   }
 
   private async runHyprJson<T>(subcmd: string): Promise<T | null> {
