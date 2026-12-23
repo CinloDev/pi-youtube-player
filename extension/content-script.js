@@ -675,9 +675,15 @@
       const bar = document.querySelector("ytmusic-player-bar");
       const mode = bar?.getAttribute("repeat-mode") || bar?.getAttribute("repeat-mode_");
       const repeat = availableButton(document.querySelector(".repeat.ytmusic-player-bar, #right-controls .repeat"));
-      const shuffle = availableButton(document.querySelector(".shuffle.ytmusic-player-bar, #right-controls .shuffle"));
+      const barShuffle = bar?.querySelector?.(".shuffle");
+      const nativeButton = barShuffle?.querySelector?.("button");
+      const shuffle = nativeButton
+        ? availableButton(barShuffle) && availableButton(nativeButton)
+        : availableButton(document.querySelector(".shuffle.ytmusic-player-bar, #right-controls .shuffle"));
+      // The native Music control reflects Shuffle on its own player bar.
+      const shuffleOn = nativeButton ? (shuffle ? bar.hasAttribute("shuffle-on") : undefined) : pressed(shuffle);
       return { repeat, repeatMode: repeat && ["NONE", "ALL", "ONE"].includes(mode) ? mode : undefined,
-        shuffle, shuffleOn: pressed(shuffle) };
+        shuffle, shuffleOn };
     }
     const playlist = document.querySelector("ytd-playlist-panel-renderer");
     const loop = availableButton(document.querySelector("ytd-playlist-panel-renderer [aria-label*='Bucle' i], ytd-playlist-panel-renderer [aria-label*='Loop' i]"));
