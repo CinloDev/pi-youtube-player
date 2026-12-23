@@ -102,6 +102,10 @@ Enviado cuando el usuario ejecuta un comando en Pi o hace clic en un botón de l
 
 ---
 
+Para Repetir/Aleatorio, `PLAYBACK_CONTROLS` lleva `data: { target, observedAt, title?, repeatMode?, shuffle? }`, o `data: null` para revocar la observación. Se envía aparte para que la consulta de pestañas no demore ni reordene `PLAYER_STATE`. Los campos de modo ausentes significan no disponible o desconocido, distinto de `NONE` o `false`. `observedAt` se fija al recibir la observación, no al terminar la consulta ni al reenviar. El título opcional identifica la pista de la pestaña que recibe los controles; la telemetría legacy puede mostrar el último reporte de otra pestaña.
+
+Un `COMMAND` con `action: REPEAT` o `SHUFFLE` puede incluir `controlTarget` igual al `target` reciente. Se entrega una sola vez al documento de la pestaña elegida si todavía coincide. Si el objetivo cambió, expiró o no admite la acción, no se redirige a otro. No hay ACK: una lectura posterior refleja el estado observado, no prueba que el comando lo causara. Las órdenes sin `controlTarget` conservan el comportamiento anterior.
+
 ## 3. Especificación del Browser Bridge (Userscript)
 
 El script del navegador se define con permisos mínimos estrictos:
